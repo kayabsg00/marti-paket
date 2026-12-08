@@ -277,3 +277,32 @@ footer p + p { margin-top: 4px; }
 @media (prefers-reduced-motion: reduce) {
   .flash { transition: none; }
 }
+
+/* Sade akış: önce Nereden / Nereye / Başlat, sonra sürüş ekranı */
+.setup { padding-top: 18px; }
+.setup header { margin-bottom: 22px; }
+.setup h1 { font-size: 40px; }
+.setup .field { margin-top: 14px; }
+.setup .field input { font-size: 20px; min-height: 58px; }
+.setup .start { margin-top: 22px; min-height: 84px; font-size: 32px; }
+.setup-msg { min-height: 1.4em; margin-top: 12px; font-size: 15px; }
+.setup-msg.bad { color: var(--bad); font-weight: 700; }
+.linkbtn {
+  background: none;
+  border: 0;
+  color: var(--acc);
+  font-weight: 800;
+  font-size: 15px;
+  padding: 10px 2px;
+  min-height: 44px;
+}
+.route-line { margin-top: 12px; }
+.warn-line { color: var(--warn); font-weight: 700; margin-top: 4px; }
+.listbox { margin-top: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.listbox summary { padding: 14px; font-weight: 800; cursor: pointer; min-height: 48px; }
+.listbox ol { margin: 0; padding: 0 14px 10px 32px; max-height: 260px; overflow: auto; }
+.listbox li { margin: 0 0 8px; font-size: 15px; line-height: 1.35; }
+#retryBtn { margin-top: 12px; }
+#routeSummary { text-transform: none; letter-spacing: 0; font-size: 15px; margin: 6px 0 0; }
+.header-actions .pill-btn, .header-actions .pill { white-space: nowrap; padding: 8px 10px; }
+#driveView header .brand { min-width: 0; flex: 1; }

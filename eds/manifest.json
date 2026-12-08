@@ -1,7 +1,7 @@
 {
-  "name": "EDS Antalya–Denizli",
+  "name": "EDS",
   "short_name": "EDS",
-  "description": "Antalya–Denizli EDS koridor ve radar mesafesi. Konumlar yaklaşıktır.",
+  "description": "Nereden, nereye seç, Başlat: rotadaki EDS ve radar uyarıları. Konumlar yaklaşıktır.",
   "lang": "tr",
   "start_url": "./",
   "scope": "./",

@@ -39,13 +39,15 @@
   var coverLines = [];
   var activeModel = null;
   var routeState = null;
-  var places = { start: null, end: null };
+  var places = { start: GPS_START, end: null };
   var routeLayer = null;
   var edsLayer = null;
   var simBooted = false;
   var searchTimer = 0;
   var searchSeq = 0;
-  var ROUTE_KEY = 'eds-route-v1';
+  var ROUTE_KEY = 'eds-route-v2';
+  var driving = false;
+  var GPS_START = { label: 'Konumum', gps: true };
   var DEFAULT_START = { label: 'Antalya', lat: 36.896902, lng: 30.713283 };
   var DEFAULT_END = { label: 'Denizli', lat: 37.776538, lng: 29.086509 };
 
@@ -502,7 +504,7 @@
     }
     return {
       title: 'Konum alınamadı',
-      hint: 'Ayarlar > Gizlilik > Konum Servisleri > Safari Web Siteleri izinli olsun. Açık alanda Başlat’a tekrar dokunun.'
+      hint: 'Ayarlar > Gizlilik > Konum Servisleri > Safari Web Siteleri izinli olsun. Açık alanda Tekrar dene’ye dokunun.'
     };
   }
 
@@ -518,7 +520,7 @@
     $('live').textContent = box.textContent;
     lastGeoCode = (err && err.code != null) ? err.code : (err && err.insecure ? 'https' : 'yok');
     paintGpsBar();
-    var btn = $('startBtn');
+    var btn = $('retryBtn');
     btn.hidden = false;
     btn.disabled = false;
     btn.textContent = 'Tekrar dene';
@@ -543,8 +545,7 @@
     $('status').classList.remove('bad');
     $('status').textContent = 'Konum açık';
     lastGeoCode = null;
-    $('startBtn').hidden = true;
-    $('startBtn').disabled = false;
+    $('retryBtn').hidden = true;
     paintFix();
     if (!session) return;
     var stamp = pos.timestamp;
@@ -582,9 +583,7 @@
     paintGpsBar();
     if (useHereNext) {
       useHereNext = false;
-      places.start = { label: 'Konumum', lat: lat, lng: lng };
-      $('startInput').value = 'Konumum';
-      savePlaces();
+      places.start = { label: 'Konumum', gps: true, lat: lat, lng: lng };
       if (places.end) computeRoute();
     }
     acquireWake();
@@ -633,8 +632,7 @@
     $('status').textContent = 'Konum alınıyor…';
     $('geoError').hidden = true;
     $('geoError').textContent = '';
-    $('startBtn').disabled = true;
-    $('startBtn').textContent = 'Konum alınıyor…';
+    $('retryBtn').hidden = true;
     paintGpsBar();
     armWatchdog(50000);
     var opts = geoOptions(true);
@@ -783,7 +781,7 @@
     unlockAudio();
     acquireWake();
   });
-  $('startBtn').addEventListener('click', function () {
+  $('retryBtn').addEventListener('click', function () {
     startGps();
     try { unlockAudio(); } catch (e) {}
     try { acquireWake(); } catch (e) {}
@@ -904,9 +902,11 @@
   function renderRoute() {
     var start = places.start;
     var end = places.end;
-    var summary = (start && end) ? (start.label + ' → ' + end.label) : 'Rota seçin';
+    var summary = (start && end) ? (start.label + ' → ' + end.label) : 'Rota';
     if (routeState) summary += ' · ' + fmtDist(routeState.lengthM);
     $('routeSummary').textContent = summary;
+    var cnt = routeState ? ((routeState.items || []).length) : 0;
+    $('listSummary').textContent = 'Rotadaki EDS’ler (' + cnt + ')';
     $('routeWarn').hidden = !(routeState && routeState.limited);
     var list = $('routeList');
     list.replaceChildren();
@@ -943,25 +943,37 @@
   }
 
   function savePlaces() {
-    try { localStorage.setItem(ROUTE_KEY, JSON.stringify({ start: places.start, end: places.end })); }
-    catch (e) {}
+    try {
+      localStorage.setItem(ROUTE_KEY, JSON.stringify({
+        start: (places.start && !places.start.gps) ? places.start : null,
+        end: places.end
+      }));
+    } catch (e) {}
+  }
+
+  function validPlace(p) {
+    return !!(p && isFinite(p.lat) && isFinite(p.lng));
   }
 
   function loadPlaces() {
-    if (params.get('yon') === 'ters') return { start: DEFAULT_END, end: DEFAULT_START };
+    if (SIM) return { start: DEFAULT_START, end: DEFAULT_END };
     try {
       var raw = localStorage.getItem(ROUTE_KEY);
       if (raw) {
         var saved = JSON.parse(raw);
-        if (saved && saved.start && saved.end && isFinite(saved.start.lat) && isFinite(saved.end.lat)) return saved;
+        return {
+          start: validPlace(saved.start) ? saved.start : GPS_START,
+          end: validPlace(saved.end) ? saved.end : null
+        };
       }
     } catch (e) {}
-    return { start: DEFAULT_START, end: DEFAULT_END };
+    return { start: GPS_START, end: null };
   }
 
   function fillPlaceInputs() {
-    $('startInput').value = places.start ? places.start.label : '';
+    $('startInput').value = (places.start && !places.start.gps) ? places.start.label : 'Konumum';
     $('endInput').value = places.end ? places.end.label : '';
+    $('useHere').hidden = !(places.start && !places.start.gps);
   }
 
   function applyDrivingLine(latlngs, note) {
@@ -976,7 +988,7 @@
     }
     session = EDS.createSession(activeModel);
     routeState = { points: line.points, lengthM: line.lengthM, items: items, limited: limited };
-    $('routeStatus').textContent = note || (items.length + ' EDS kaydı. Sürüşte yalnız bunlar sayılır.');
+    $('routeStatus').textContent = note || (items.length + ' EDS kaydı rotada.');
     renderRoute();
     drawMapLayers(false);
     savePlaces();
@@ -989,14 +1001,13 @@
 
   function computeRoute() {
     if (!places.start || !places.end) {
-      $('routeStatus').textContent = 'Başlangıç ve varış seçin.';
+      $('routeStatus').textContent = 'Başlangıç ve varış gerekli.';
       return Promise.resolve();
     }
     if (EDS.haversine(places.start, places.end) < 300) {
       $('routeStatus').textContent = 'Başlangıç ve varış çok yakın.';
       return Promise.resolve();
     }
-    $('routeBtn').disabled = true;
     $('routeStatus').textContent = 'Rota hesaplanıyor…';
     var url = 'https://router.project-osrm.org/route/v1/driving/' +
       places.start.lng + ',' + places.start.lat + ';' +
@@ -1021,8 +1032,6 @@
         return;
       }
       applyDrivingLine(fb.line, 'Rota servisi yanıt vermedi. Kayıtlı Antalya–Denizli hattı kullanılıyor.');
-    }).then(function () {
-      $('routeBtn').disabled = false;
     });
   }
 
@@ -1044,8 +1053,9 @@
         };
         $(which === 'start' ? 'startInput' : 'endInput').value = places[which].label;
         box.hidden = true;
+        $('useHere').hidden = !(places.start && !places.start.gps);
+        $('setupMsg').textContent = '';
         savePlaces();
-        if (places.start && places.end) computeRoute();
       });
       li.appendChild(btn);
       box.appendChild(li);
@@ -1070,48 +1080,201 @@
     }).catch(function () {
       if (seq !== searchSeq) return;
       box.hidden = true;
-      $('routeStatus').textContent = 'Yer araması başarısız.';
+      $('setupMsg').textContent = 'Yer araması başarısız. Bağlantıyı kontrol edin.';
     });
   }
 
   function bindSearch(which) {
-    $(which === 'start' ? 'startInput' : 'endInput').addEventListener('input', function () {
-      clearTimeout(searchTimer);
-      searchTimer = setTimeout(function () { searchPlaces(which); }, 450);
+    var input = $(which === 'start' ? 'startInput' : 'endInput');
+    input.addEventListener('focus', function () {
+      try { input.select(); } catch (e) {}
     });
+    input.addEventListener('input', function () {
+      var q = input.value.trim();
+      $('setupMsg').textContent = '';
+      if (which === 'start') {
+        if (!q || q.toLowerCase() === 'konumum') {
+          places.start = GPS_START;
+          $('startResults').hidden = true;
+          $('useHere').hidden = true;
+          clearTimeout(searchTimer);
+          return;
+        }
+        places.start = null;
+        $('useHere').hidden = false;
+      } else {
+        places.end = null;
+      }
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () { searchPlaces(which); }, 400);
+    });
+  }
+
+  function geocodeFirst(q) {
+    var url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=tr&accept-language=tr&q=' +
+      encodeURIComponent(q);
+    return fetch(url, { headers: { 'Accept': 'application/json' } }).then(function (res) {
+      if (!res.ok) throw new Error('geo');
+      return res.json();
+    }).then(function (rows) {
+      if (!rows || !rows[0]) return null;
+      var parts = String(rows[0].display_name || '').split(',');
+      return {
+        label: parts.slice(0, 2).join(',').trim() || q,
+        lat: parseFloat(rows[0].lat),
+        lng: parseFloat(rows[0].lon)
+      };
+    });
+  }
+
+  // Seçilmemiş (yalnızca yazılmış) yeri ilk arama sonucuyla çöz.
+  function resolvePlace(which) {
+    if (places[which]) return Promise.resolve(places[which]);
+    var q = $(which === 'start' ? 'startInput' : 'endInput').value.trim();
+    if (!q) return Promise.resolve(null);
+    return geocodeFirst(q).then(function (p) {
+      if (p) places[which] = p;
+      return p;
+    });
+  }
+
+  function showView(drive) {
+    $('setupView').hidden = drive;
+    $('driveView').hidden = !drive;
+    if (!drive) window.scrollTo(0, 0);
+    document.body.classList.toggle('driving', drive);
+  }
+
+  function resetDrive() {
+    try {
+      if (geoWatch != null && navigator.geolocation) navigator.geolocation.clearWatch(geoWatch);
+    } catch (e) {}
+    geoWatch = null;
+    clearTimeout(geoTimer);
+    wantWake = false;
+    try { if (wakeSentinel) wakeSentinel.release(); } catch (e) {}
+    wakeSentinel = null;
+    paintWake();
+    gotFix = false;
+    pendingPos = null;
+    lastFix = null;
+    lastFixAt = 0;
+    lastAcc = null;
+    lastGeoCode = null;
+    lastConsumed = 0;
+    prevFix = null;
+    smoothHeading = null;
+    useHereNext = false;
+    coarseTried = false;
+    lastResult = null;
+    $('speedVal').textContent = '–';
+    $('geoError').hidden = true;
+    $('retryBtn').hidden = true;
+    $('flash').hidden = true;
+    $('status').classList.remove('bad');
+    $('status').textContent = 'Konum alınıyor…';
+    $('fixMeta').hidden = true;
+    $('corCard').hidden = true;
+    $('also').hidden = true;
+    $('nextCard').hidden = false;
+    $('nextKicker').textContent = 'Sonraki EDS';
+    $('nextName').textContent = 'Konum bekleniyor';
+    $('nextDist').textContent = '–';
+    $('nextMeta').textContent = '';
+    $('nextExtra').textContent = '';
+    document.body.classList.remove('in-corridor');
+    routeState = null;
+    $('routeWarn').hidden = true;
+    $('routeStatus').textContent = '';
+    $('routeList').replaceChildren();
+    $('listBox').open = false;
+    if (setMapOpenSafe) setMapOpenSafe(false);
+    paintGpsBar();
+  }
+
+  function setMapOpenSafe(open) {
+    try { if (mapOpen() !== open) setMapOpen(open); } catch (e) {}
+  }
+
+  function goMsg(text) {
+    $('setupMsg').textContent = text || '';
+    $('goBtn').disabled = false;
+    $('goBtn').textContent = 'Başlat';
+  }
+
+  function go() {
+    if (driving || !fullModel) return;
+    var endText = $('endInput').value.trim();
+    if (!endText) { goMsg('Nereye gideceğini seç.'); $('endInput').focus(); return; }
+    $('startResults').hidden = true;
+    $('endResults').hidden = true;
+    $('goBtn').disabled = true;
+    $('goBtn').textContent = 'Hazırlanıyor…';
+    $('setupMsg').textContent = '';
+    unlockAudio();
+    acquireWake();
+    resetDrive();
+    // İzin penceresi dokunuştan açılabilsin diye GPS hemen başlar.
+    var wantsGps = !(places.start && !places.start.gps) &&
+      !($('startInput').value.trim() && $('startInput').value.trim().toLowerCase() !== 'konumum');
+    startGps();
+    resolvePlace('end').then(function (end) {
+      if (!end) throw { msg: 'Varış bulunamadı. Başka yazımla dene.' };
+      if (wantsGps) {
+        places.start = GPS_START;
+        return null;
+      }
+      return resolvePlace('start').then(function (st) {
+        if (!st) throw { msg: 'Başlangıç bulunamadı. Boş bırakırsan Konumum kullanılır.' };
+      });
+    }).then(function () {
+      driving = true;
+      savePlaces();
+      activeModel = EDS.subsetModel(fullModel, []);
+      session = EDS.createSession(activeModel);
+      showView(true);
+      goMsg('');
+      renderRoute();
+      if (wantsGps) {
+        $('routeSummary').textContent = 'Konumum → ' + places.end.label;
+        $('routeStatus').textContent = 'Konum alınıyor, rota sonra hesaplanacak…';
+        if (pendingPos && pendingPos.coords) {
+          places.start = { label: 'Konumum', gps: true, lat: pendingPos.coords.latitude, lng: pendingPos.coords.longitude };
+          computeRoute();
+        } else {
+          useHereNext = true;
+        }
+      } else {
+        computeRoute();
+      }
+    }).catch(function (err) {
+      resetDrive();
+      goMsg((err && err.msg) || 'Yer araması başarısız. Bağlantıyı kontrol edin.');
+    });
+  }
+
+  function stopDrive() {
+    driving = false;
+    resetDrive();
+    activeModel = fullModel;
+    session = EDS.createSession(fullModel);
+    if (places.start && places.start.gps) places.start = GPS_START;
+    fillPlaceInputs();
+    showView(false);
   }
 
   bindSearch('start');
   bindSearch('end');
   $('useHere').addEventListener('click', function () {
-    useHereNext = true;
-    startGps();
-    if (lastFix) {
-      useHereNext = false;
-      places.start = { label: 'Konumum', lat: lastFix.lat, lng: lastFix.lng };
-      $('startInput').value = 'Konumum';
-      $('startResults').hidden = true;
-      savePlaces();
-      if (places.end) computeRoute();
-    }
-  });
-  $('swapBtn').addEventListener('click', function () {
-    var tmp = places.start;
-    places.start = places.end;
-    places.end = tmp;
-    fillPlaceInputs();
+    places.start = GPS_START;
+    $('startInput').value = 'Konumum';
     $('startResults').hidden = true;
-    $('endResults').hidden = true;
-    savePlaces();
-    computeRoute();
+    $('useHere').hidden = true;
   });
-  $('routeBtn').addEventListener('click', function () { computeRoute(); });
-  $('routeFold').addEventListener('click', function () {
-    var open = $('routeForm').hidden;
-    $('routeForm').hidden = !open;
-    $('routeList').hidden = !open;
-    $('routeFold').textContent = open ? 'Gizle' : 'Göster';
-    $('routeFold').setAttribute('aria-expanded', open ? 'true' : 'false');
+  $('goBtn').addEventListener('click', go);
+  $('stopBtn').addEventListener('click', stopDrive);
+  $('endInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); $('endInput').blur(); }
   });
 
   paintMute();
@@ -1129,7 +1292,6 @@
 
   setInterval(paintFix, 1000);
 
-  if (SIM) $('startBtn').hidden = true;
 
   fetch('eds.geojson').then(function (res) {
     if (!res.ok) throw new Error('veri');
@@ -1143,19 +1305,17 @@
     session = EDS.createSession(fullModel);
     places = loadPlaces();
     fillPlaceInputs();
-    return computeRoute();
-  }).then(function () {
+    $('goBtn').disabled = false;
     if (SIM) {
-      simBooted = true;
-      startSim();
-      return;
+      driving = true;
+      showView(true);
+      return computeRoute().then(function () {
+        simBooted = true;
+        startSim();
+      });
     }
-    if (pendingPos) onFix(pendingPos);
-    else if (!$('geoError').hidden) { /* keep the iOS error on screen */ }
-    else if ($('startBtn').disabled) $('status').textContent = 'Konum alınıyor…';
-    else if (!gotFix) $('status').textContent = 'Konum için Başlat’a dokun.';
   }).catch(function () {
-    $('status').textContent = 'EDS verisi yüklenemedi. Bağlantıyı kontrol edip yenile.';
-    $('status').classList.add('bad');
+    $('setupMsg').textContent = 'EDS verisi yüklenemedi. Bağlantıyı kontrol edip yenile.';
+    $('setupMsg').classList.add('bad');
   });
 })();
