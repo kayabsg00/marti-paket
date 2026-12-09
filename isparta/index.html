@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#14171b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Isparta">
+<title>Isparta Haritası</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+@font-face{font-family:"GTA";font-weight:700;font-display:block;src:url(oswald-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"GTA";font-weight:700;font-display:block;src:url(oswald-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212}
+html,body{margin:0;height:100%;background:#14171b;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;touch-action:none;display:block}
+#area{position:fixed;right:calc(16px + env(safe-area-inset-right));bottom:calc(26px + env(safe-area-inset-bottom));font:700 34px/1 GTA,"Arial Narrow",sans-serif;color:#fff;text-align:right;letter-spacing:.5px;
+ text-shadow:0 0 2px #000,0 0 2px #000,2px 2px 0 #000,-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000,0 3px 8px rgba(0,0,0,.6);
+ font-style:italic;opacity:0;transform:translateX(30px);transition:opacity .45s,transform .45s;pointer-events:none;max-width:80vw}
+#area.on{opacity:1;transform:none}
+.btn{position:fixed;width:44px;height:44px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(10,12,14,.72);color:#fff;display:flex;align-items:center;justify-content:center;padding:0;-webkit-tap-highlight-color:transparent}
+.btn:active{transform:scale(.92)}
+#save{left:calc(14px + env(safe-area-inset-left));bottom:calc(22px + env(safe-area-inset-bottom))}
+#me{left:calc(14px + env(safe-area-inset-left));bottom:calc(76px + env(safe-area-inset-bottom));display:none}
+#me.show{display:flex}
+#toast{position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);background:rgba(10,12,14,.85);color:#fff;font:600 14px system-ui,sans-serif;padding:8px 14px;border-radius:18px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
+#toast.on{opacity:1}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="area"></div>
+<button class="btn" id="me" aria-label="Konumuma dön"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+<button class="btn" id="save" aria-label="Haritayı görsel olarak kaydet"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+<div id="toast"></div>
+<script>
+"use strict";
+const LAT0=37.775, LON0=30.55, KX=111320*Math.cos(LAT0*Math.PI/180), KY=110574;
+const P=(lon,lat)=>[(lon-LON0)*KX,-(lat-LAT0)*KY];
+const COLORS=["#e8a33d","#4fa3e0","#c2593f","#9b6bd6","#5fbf6f","#e0607e","#3fb6a8","#d6c84a","#7f8fe8","#e07b39","#b65fc0","#e6e1d3","#6fc0e8","#9ccf4a","#d9534f","#48a868","#c9a26b","#5d7ee0"];
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+const qs=new URLSearchParams(location.search), SIM=qs.has('sim');
+let W=0,H=0,DPR=1;
+const view={x:0,y:0,s:Number(qs.get('z'))||0.09}; // s = px per meter
+let follow=true, regions=[], roads=null, me=null, shown=null, curRegion=null, heading=0, headTarget=0, gpsHead=null;
+const roadStyle=[[6,"#d9d9d9"],[4.4,"#c8c8c8"],[3.4,"#b3b3b3"],[2.6,"#9a9a9a"],[1.4,"#6f7378"]];
+
+function decode(a){const pts=[];let x=0,y=0;for(let i=0;i<a.length;i+=2){x+=a[i];y+=a[i+1];pts.push(P(x/1e5,y/1e5));}return pts}
+function pathOf(rings,close){const p=new Path2D();for(const r of rings){r.forEach((q,i)=>i?p.lineTo(q[0],q[1]):p.moveTo(q[0],q[1]));if(close)p.closePath();}return p}
+
+async function load(){
+  const [g,r]=await Promise.all([fetch('regions.geojson').then(x=>x.json()),fetch('roads.json').then(x=>x.json())]);
+  regions=g.features.map((f,i)=>{
+    const polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
+    const rings=polys.map(poly=>poly.map(ring=>ring.map(c=>P(c[0],c[1]))));
+    const flat=rings.flat();
+    let a=0;for(const poly of rings){const o=poly[0];for(let k=0;k<o.length-1;k++)a+=o[k][0]*o[k+1][1]-o[k+1][0]*o[k][1];}
+    return {name:f.properties.name,color:COLORS[i%COLORS.length],rings,path:pathOf(flat,true),label:P(f.properties.lx,f.properties.ly),area:Math.abs(a/2)};
+  });
+  roads={cls:r.r.map(list=>pathOf(list.map(decode),false)),water:pathOf(r.w.map(decode),true),rivers:pathOf(r.l.map(decode),false)};
+  // world bounds
+  let mnx=1e9,mny=1e9,mxx=-1e9,mxy=-1e9;for(const R of regions)for(const poly of R.rings)for(const q of poly[0]){mnx=Math.min(mnx,q[0]);mny=Math.min(mny,q[1]);mxx=Math.max(mxx,q[0]);mxy=Math.max(mxy,q[1]);}
+  view.x=0;view.y=0;
+}
+
+function inRing(x,y,ring){let c=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c;}return c}
+function regionAt(x,y){for(const R of regions)for(const poly of R.rings){if(inRing(x,y,poly[0])&&!poly.slice(1).some(h=>inRing(x,y,h)))return R;}return null}
+
+function resize(){DPR=Math.min(window.devicePixelRatio||1,3);W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;}
+addEventListener('resize',resize);
+
+function drawScene(c,w,h,dpr,v,opts={}){
+  c.setTransform(dpr,0,0,dpr,0,0);
+  c.fillStyle="#14171b";c.fillRect(0,0,w,h);
+  const s=v.s;
+  const T=()=>c.setTransform(dpr*s,0,0,dpr*s,dpr*(w/2-v.x*s),dpr*(h/2-v.y*s));
+  T();
+  // zones
+  for(const R of regions){c.globalAlpha=.30;c.fillStyle=R.color;c.fill(R.path,'evenodd');}
+  c.globalAlpha=1;
+  // water
+  c.fillStyle="#1f3a52";c.fill(roads.water);
+  c.strokeStyle="#2a4f6e";c.lineWidth=2/s;c.stroke(roads.rivers);
+  // roads (minor first)
+  c.lineCap='round';c.lineJoin='round';
+  for(let k=4;k>=0;k--){const [lw,col]=roadStyle[k];c.strokeStyle=col;c.globalAlpha=k===4?.55:.9;c.lineWidth=Math.max(lw*Math.min(1.25,Math.max(.55,s/0.12)),k===4?.7:1)/s;c.stroke(roads.cls[k]);}
+  c.globalAlpha=1;
+  // zone borders
+  for(const R of regions){c.strokeStyle=R.color;c.lineWidth=2.2/s;c.globalAlpha=.95;c.stroke(R.path);}
+  c.globalAlpha=1;
+  // labels
+  c.setTransform(dpr,0,0,dpr,0,0);
+  c.textAlign='center';c.textBaseline='middle';c.lineJoin='round';
+  const placed=[];
+  for(const R of [...regions].sort((a,b)=>b.area-a.area)){
+    const sx=(R.label[0]-v.x)*s+w/2, sy=(R.label[1]-v.y)*s+h/2;
+    if(sx<-150||sx>w+150||sy<-40||sy>h+40)continue;
+    const span=Math.sqrt(R.area)*s; if(span<34)continue;
+    const fs=Math.max(11,Math.min(26,span/5.5));
+    c.font=`700 ${fs}px GTA,"Arial Narrow",sans-serif`;
+    const lines=(c.measureText(R.name).width>Math.min(span*1.1,w-24))?splitName(R.name):[R.name];
+    const bw=Math.max(...lines.map(t=>c.measureText(t).width))+6,bh=lines.length*fs*1.05+2,box=[sx-bw/2,sy-bh/2,sx+bw/2,sy+bh/2];
+    if(placed.some(b=>!(box[2]<b[0]||box[0]>b[2]||box[3]<b[1]||box[1]>b[3])))continue;placed.push(box);
+    lines.forEach((t,i)=>{const yy=sy+(i-(lines.length-1)/2)*fs*1.05;c.lineWidth=Math.max(3,fs/4.5);c.strokeStyle="rgba(0,0,0,.9)";c.strokeText(t,sx,yy);c.fillStyle="#fff";c.fillText(t,sx,yy);});
+  }
+  // player arrow
+  if(me){const sx=(me.x-v.x)*s+w/2, sy=(me.y-v.y)*s+h/2;drawArrow(c,sx,sy,heading);}
+  if(opts.stamp){c.font=`700 14px GTA,sans-serif`;c.textAlign='left';c.textBaseline='alphabetic';const t=opts.stamp;c.lineWidth=4;c.strokeStyle='#000';c.strokeText(t,14,h-16);c.fillStyle='#fff';c.fillText(t,14,h-16);}
+}
+function splitName(n){const m=n.match(/^(.*?)\s([\/\-])\s(.*)$/);if(m)return[m[1]+" "+m[2],m[3]];return[n]}
+function drawArrow(c,x,y,deg){
+  c.save();c.translate(x,y);c.rotate(deg*Math.PI/180);
+  c.shadowColor='rgba(0,0,0,.7)';c.shadowBlur=6;
+  c.beginPath();c.moveTo(0,-15);c.lineTo(10.5,12);c.lineTo(0,6.5);c.lineTo(-10.5,12);c.closePath();
+  c.fillStyle='#fff';c.fill();c.shadowBlur=0;c.lineWidth=2;c.strokeStyle='#111';c.stroke();
+  c.restore();
+}
+
+// ---- loop
+let last=0;
+function frame(t){
+  if(me&&me.tx!=null){const k=Math.min(1,(t-last)/600);me.x+=(me.tx-me.x)*Math.max(.08,k*.25);me.y+=(me.ty-me.y)*Math.max(.08,k*.25);}
+  let d=((headTarget-heading+540)%360)-180;heading=(heading+d*.18+360)%360;
+  if(follow&&me){view.x+=(me.x-view.x)*.15;view.y+=(me.y-view.y)*.15;}
+  last=t;
+  if(roads)drawScene(ctx,W,H,DPR,view);
+  requestAnimationFrame(frame);
+}
+
+// ---- position
+function setPos(lon,lat,hd,spd){
+  const [x,y]=P(lon,lat);
+  if(!me)me={x,y,tx:x,ty:y};else{me.tx=x;me.ty=y;}
+  if(hd!=null&&!isNaN(hd)&&(spd==null||spd>1)){gpsHead=Date.now();headTarget=hd;}
+  const R=regionAt(x,y);
+  if(R!==curRegion){curRegion=R;if(R)popArea(R.name);}
+}
+let areaT;
+function popArea(n){const el=document.getElementById('area');el.classList.remove('on');void el.offsetWidth;el.textContent=n;el.classList.add('on');clearTimeout(areaT);areaT=setTimeout(()=>el.classList.remove('on'),4000);}
+function startGeo(){
+  if(!('geolocation' in navigator)){toast('Konum desteklenmiyor');return}
+  navigator.geolocation.watchPosition(p=>setPos(p.coords.longitude,p.coords.latitude,p.coords.heading,p.coords.speed),
+    e=>toast(e.code===1?'Konum izni gerekli':'Konum alınamadı'),{enableHighAccuracy:true,maximumAge:1000,timeout:20000});
+}
+function onOrient(e){
+  if(gpsHead&&Date.now()-gpsHead<4000)return;
+  let h=null;
+  if(e.webkitCompassHeading!=null)h=e.webkitCompassHeading;
+  else if(e.absolute&&e.alpha!=null)h=360-e.alpha;
+  if(h!=null){const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;headTarget=(h+so+360)%360;}
+}
+let armed=false;
+async function arm(){
+  if(armed)return;armed=true;
+  try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission){const r=await DeviceOrientationEvent.requestPermission();if(r==='granted')addEventListener('deviceorientation',onOrient);}
+  else{addEventListener('deviceorientationabsolute',onOrient);addEventListener('deviceorientation',onOrient);}}catch(e){}
+  wake();
+}
+let lock=null;
+async function wake(){try{if('wakeLock' in navigator){lock=await navigator.wakeLock.request('screen');}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&armed)wake();});
+
+// ---- simulation (?sim=1)
+function startSim(){
+  const route=[[30.5195,37.7683],[30.5264,37.7816],[30.5349,37.7884],[30.5521,37.7960],[30.5539,37.7838],[30.5578,37.7624],[30.5690,37.7563],[30.5724,37.7591],[30.5764,37.7507],[30.5859,37.7494],[30.5944,37.7555],[30.5790,37.7767],[30.5560,37.7700],[30.5451,37.7532],[30.5400,37.7493],[30.5291,37.7488],[30.5244,37.7613],[30.5195,37.7683]];
+  const pts=route.map(([lo,la])=>({lo,la,p:P(lo,la)}));
+  let seg=0,u=0;const speed=Number(qs.get('speed'))||120;// m/s (hızlandırılmış)
+  function step(){const a=pts[seg].p,b=pts[(seg+1)%pts.length].p;const L=Math.hypot(b[0]-a[0],b[1]-a[1]);u+=speed/L*0.5;if(u>=1){u=0;seg=(seg+1)%(pts.length-1);}
+    const x=a[0]+(b[0]-a[0])*u,y=a[1]+(b[1]-a[1])*u;const hd=(Math.atan2(b[0]-a[0],-(b[1]-a[1]))*180/Math.PI+360)%360;
+    setPos(LON0+x/KX,LAT0-y/KY,hd,10);}
+  step();setInterval(step,500);
+}
+
+// ---- gestures
+const pts=new Map();let pinch=null,tapT=0;
+cv.addEventListener('pointerdown',e=>{arm();cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pts.size===2){const [a,b]=[...pts.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),s:view.s};}
+  const now=Date.now();if(pts.size===1&&now-tapT<300){zoomAt(e.clientX,e.clientY,1.8);}tapT=now;});
+cv.addEventListener('pointermove',e=>{const p=pts.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+  if(pts.size===2&&pinch){const [a,b]=[...pts.values()];const d=Math.hypot(a.x-b.x,a.y-b.y);setScale(pinch.s*d/pinch.d);}
+  else if(pts.size===1&&(Math.abs(dx)+Math.abs(dy)>0)){view.x-=dx/view.s;view.y-=dy/view.s;if(Math.abs(dx)+Math.abs(dy)>2)setFollow(false);}});
+const up=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=null;};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,Math.exp(-e.deltaY*0.002));},{passive:false});
+function setScale(s){view.s=Math.max(0.012,Math.min(1.2,s));}
+function zoomAt(cx,cy,f){const wx=view.x+(cx-W/2)/view.s,wy=view.y+(cy-H/2)/view.s;setScale(view.s*f);if(!follow){view.x=wx-(cx-W/2)/view.s;view.y=wy-(cy-H/2)/view.s;}}
+function setFollow(f){follow=f;document.getElementById('me').classList.toggle('show',!f&&!!me);}
+document.getElementById('me').onclick=()=>{arm();setFollow(true);};
+
+// ---- save image
+function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),2200);}
+function makeImage(){
+  const dpr=Math.max(2,DPR),oc=document.createElement('canvas');oc.width=W*dpr;oc.height=H*dpr;
+  const d=new Date(),pad=n=>String(n).padStart(2,'0');
+  const stamp=`ISPARTA${curRegion?'  •  '+curRegion.name:''}  •  ${pad(d.getDate())}.${pad(d.getMonth()+1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  drawScene(oc.getContext('2d'),W,H,dpr,view,{stamp});
+  const url=oc.toDataURL('image/png');const bin=atob(url.split(',')[1]);const arr=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+  const name=`isparta-harita-${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.png`;
+  return {blob:new Blob([arr],{type:'image/png'}),name,url};
+}
+document.getElementById('save').onclick=async()=>{
+  arm();
+  const {blob,name,url}=makeImage();window.__lastImage={size:blob.size,name};
+  const file=new File([blob],name,{type:'image/png'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file],title:'Isparta haritam'});toast('Kaydedildi');return;}catch(e){if(e.name==='AbortError')return;}
+  }
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Görsel indirildi');
+};
+
+// ---- boot
+resize();
+(async()=>{
+  try{await document.fonts.load('700 20px GTA');await document.fonts.load('700 20px GTA','ğşİı');}catch(e){}
+  await load();
+  requestAnimationFrame(frame);
+  if(SIM)startSim();else startGeo();
+})();
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+</script>
+</body>
+</html>
