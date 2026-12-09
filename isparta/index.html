@@ -23,6 +23,24 @@ canvas{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;touch-actio
 #area.on{opacity:1;transform:none}
 .btn{position:fixed;width:44px;height:44px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(10,12,14,.72);color:#fff;display:flex;align-items:center;justify-content:center;padding:0;-webkit-tap-highlight-color:transparent}
 .btn:active{transform:scale(.92)}
+#menu{left:calc(14px + env(safe-area-inset-left));top:calc(14px + env(safe-area-inset-top))}
+canvas{-webkit-touch-callout:none}
+.sheet,.sheet *{box-sizing:border-box}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:20;background:rgba(14,16,20,.9);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-top:2px solid #d83fc8;padding:14px 16px calc(16px + env(safe-area-inset-bottom));max-height:62vh;overflow:auto;transform:translateY(110%);transition:transform .25s;color:#fff;font-family:GTA,"Arial Narrow",sans-serif;font-weight:700;-webkit-touch-callout:none}
+.sheet.open{transform:none}
+.sheet .hd{display:flex;justify-content:space-between;align-items:center;font-size:20px;letter-spacing:.5px;text-transform:uppercase}
+.sbtn{font:700 16px GTA,"Arial Narrow",sans-serif;letter-spacing:.5px;color:#fff;background:rgba(255,255,255,.1);border:1.5px solid rgba(255,255,255,.55);border-radius:6px;padding:11px 10px;flex:1;text-transform:uppercase;-webkit-tap-highlight-color:transparent}
+.sbtn:active{transform:scale(.97)}
+.sbtn.pri{background:#d83fc8;border-color:#d83fc8}.sbtn.dang{background:rgba(120,20,30,.65);border-color:#e0505e;color:#ffb3b9}
+.sbtn.x{flex:none;width:40px;padding:6px 0}
+.srow{display:flex;gap:8px;margin-top:10px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:12px 0}
+.grid div{position:relative;aspect-ratio:1}.grid img{width:100%;height:100%;object-fit:cover;border-radius:4px;border:1px solid rgba(255,255,255,.4)}
+.grid button{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.7);color:#fff;border:0;border-radius:50%;width:26px;height:26px;font-size:13px}
+.empty{grid-column:1/-1;margin:0;color:#aab;font-weight:400;font-size:15px;text-transform:none}
+.sheet textarea{width:100%;margin-top:10px;background:rgba(0,0,0,.45);color:#fff;border:1.5px solid rgba(255,255,255,.4);border-radius:6px;padding:10px;font:400 16px system-ui,sans-serif;-webkit-user-select:text;user-select:text;resize:none}
+.stat{color:#aab;font-weight:400;font-size:14px;margin:12px 0 0;text-transform:none}
+#lb{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.94);display:none;align-items:center;justify-content:center}#lb img{max-width:100%;max-height:100%}
 #save{left:calc(14px + env(safe-area-inset-left));bottom:calc(22px + env(safe-area-inset-bottom))}
 #me{left:calc(14px + env(safe-area-inset-left));bottom:calc(76px + env(safe-area-inset-bottom));display:none}
 #me.show{display:flex}
@@ -35,6 +53,14 @@ canvas{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;touch-actio
 <div id="area"></div>
 <button class="btn" id="me" aria-label="Konumuma dön"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
 <button class="btn" id="save" aria-label="Haritayı görsel olarak kaydet"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+<button class="btn" id="menu" aria-label="Menü"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+<div class="sheet" id="sheet"></div>
+<div class="sheet" id="msheet"><div class="hd"><span>Menü</span><button class="sbtn x" id="mclose">✕</button></div>
+<div class="srow"><button class="sbtn pri" id="here">📍 Konumuma pin at</button></div>
+<div class="srow"><button class="sbtn" id="exp">Yedeği dışa aktar</button><button class="sbtn" id="impB">Yedeği içe aktar</button></div>
+<p class="stat" id="stats"></p><input type="file" id="imp" accept="application/json,.json" hidden></div>
+<div id="lb"><img id="lbi"></div>
+<input type="file" id="cam" accept="image/*" capture="environment" hidden><input type="file" id="gal" accept="image/*" multiple hidden>
 <div id="toast"></div>
 <script>
 "use strict";
@@ -106,9 +132,19 @@ function drawScene(c,w,h,dpr,v,opts={}){
     if(placed.some(b=>!(box[2]<b[0]||box[0]>b[2]||box[3]<b[1]||box[1]>b[3])))continue;placed.push(box);
     lines.forEach((t,i)=>{const yy=sy+(i-(lines.length-1)/2)*fs*1.05;c.lineWidth=Math.max(3,fs/4.5);c.strokeStyle="rgba(0,0,0,.9)";c.strokeText(t,sx,yy);c.fillStyle="#fff";c.fillText(t,sx,yy);});
   }
+  // pins
+  for(const q of pins){const sx=(q.x-v.x)*s+w/2,sy=(q.y-v.y)*s+h/2;if(sx<-40||sx>w+40||sy<-60||sy>h+40)continue;drawPinIcon(c,sx,sy,q.n);}
   // player arrow
   if(me){const sx=(me.x-v.x)*s+w/2, sy=(me.y-v.y)*s+h/2;drawArrow(c,sx,sy,heading);}
   if(opts.stamp){c.font=`700 14px GTA,sans-serif`;c.textAlign='left';c.textBaseline='alphabetic';const t=opts.stamp;c.lineWidth=4;c.strokeStyle='#000';c.strokeText(t,14,h-16);c.fillStyle='#fff';c.fillText(t,14,h-16);}
+}
+function drawPinIcon(c,x,y,n){
+  c.save();c.shadowColor='rgba(0,0,0,.6)';c.shadowBlur=6;
+  c.beginPath();c.moveTo(x,y);c.bezierCurveTo(x-4,y-8,x-13,y-14,x-13,y-25);c.arc(x,y-25,13,Math.PI,0);c.bezierCurveTo(x+13,y-14,x+4,y-8,x,y);c.closePath();
+  c.lineJoin='round';c.lineWidth=6;c.strokeStyle='#000';c.stroke();c.shadowBlur=0;c.fillStyle='#d83fc8';c.fill();c.lineWidth=2.5;c.strokeStyle='#fff';c.stroke();
+  c.beginPath();c.arc(x,y-25,6.5,0,7);c.fillStyle=n?'#fff':'#fff';c.fill();
+  if(n){c.fillStyle='#8a1f7e';c.font='700 11px GTA,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText(String(n),x,y-24.5);}
+  c.restore();
 }
 function splitName(n){const m=n.match(/^(.*?)\s([\/\-])\s(.*)$/);if(m)return[m[1]+" "+m[2],m[3]];return[n]}
 function drawArrow(c,x,y,deg){
@@ -175,19 +211,86 @@ function startSim(){
 }
 
 // ---- gestures
-const pts=new Map();let pinch=null,tapT=0;
-cv.addEventListener('pointerdown',e=>{arm();cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pts.size===2){const [a,b]=[...pts.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),s:view.s};}
-  const now=Date.now();if(pts.size===1&&now-tapT<300){zoomAt(e.clientX,e.clientY,1.8);}tapT=now;});
+const pts=new Map();let pinch=null,tapT=0,press=null;
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('gesturestart',e=>e.preventDefault());
+function cancelPress(){if(press){clearTimeout(press.t);press=null;}}
+cv.addEventListener('pointerdown',e=>{arm();cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pts.size===2){cancelPress();const [a,b]=[...pts.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),s:view.s};}
+  if(pts.size===1){const x=e.clientX,y=e.clientY;press={x,y,t:setTimeout(()=>{if(!press)return;const pr=press;press=null;pr.fired=true;pts.clear();pinch=null;if(navigator.vibrate)navigator.vibrate(40);pinAtScreen(x,y);},500),at:Date.now(),moved:false};}
+  const now=Date.now();if(pts.size===1&&now-tapT<300&&!pinAt(e.clientX,e.clientY)){zoomAt(e.clientX,e.clientY,1.8);}tapT=now;});
 cv.addEventListener('pointermove',e=>{const p=pts.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+  if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10){press.moved=true;clearTimeout(press.t);}
   if(pts.size===2&&pinch){const [a,b]=[...pts.values()];const d=Math.hypot(a.x-b.x,a.y-b.y);setScale(pinch.s*d/pinch.d);}
   else if(pts.size===1&&(Math.abs(dx)+Math.abs(dy)>0)){view.x-=dx/view.s;view.y-=dy/view.s;if(Math.abs(dx)+Math.abs(dy)>2)setFollow(false);}});
-const up=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=null;};
+const up=e=>{
+  if(press&&e.type==='pointerup'&&!press.moved&&Date.now()-press.at<450){const q=pinAt(e.clientX,e.clientY);if(q)openPin(q.id);}
+  cancelPress();pts.delete(e.pointerId);if(pts.size<2)pinch=null;};
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
 cv.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,Math.exp(-e.deltaY*0.002));},{passive:false});
 function setScale(s){view.s=Math.max(0.012,Math.min(1.2,s));}
 function zoomAt(cx,cy,f){const wx=view.x+(cx-W/2)/view.s,wy=view.y+(cy-H/2)/view.s;setScale(view.s*f);if(!follow){view.x=wx-(cx-W/2)/view.s;view.y=wy-(cy-H/2)/view.s;}}
 function setFollow(f){follow=f;document.getElementById('me').classList.toggle('show',!f&&!!me);}
 document.getElementById('me').onclick=()=>{arm();setFollow(true);};
+
+// ---- pins (IndexedDB: pins + photos, aynı yedek biçimi as Haritam)
+const $=id=>document.getElementById(id);
+let pins=[],db=null,cur=null;
+const dbOpen=()=>new Promise((res,rej)=>{const q=indexedDB.open('isparta-pins',1);q.onupgradeneeded=()=>{const d=q.result;d.createObjectStore('pins',{keyPath:'id'});d.createObjectStore('photos',{keyPath:'id'}).createIndex('pin','pin');};q.onsuccess=()=>res(db=q.result);q.onerror=()=>rej(q.error);});
+const tx=(st,m='readonly')=>db.transaction(st,m).objectStore(st);
+const RQ=q=>new Promise((r,j)=>{q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error);});
+const all=st=>RQ(tx(st).getAll()),put=(st,v)=>RQ(tx(st,'readwrite').put(v)),del=(st,k)=>RQ(tx(st,'readwrite').delete(k));
+const photosOf=id=>RQ(tx('photos').index('pin').getAll(id));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+function mkPin(r,n){const [x,y]=P(r.lng,r.lat);return {id:r.id,lat:r.lat,lng:r.lng,note:r.note||'',created:r.created,x,y,n:n||0};}
+async function loadPins(){try{await dbOpen();const ph=await all('photos'),cnt={};ph.forEach(x=>cnt[x.pin]=(cnt[x.pin]||0)+1);pins=(await all('pins')).map(r=>mkPin(r,cnt[r.id]));}catch(e){toast('Pinler kaydedilemiyor');}}
+const rec=q=>({id:q.id,lat:q.lat,lng:q.lng,note:q.note,created:q.created});
+function pinAt(cx,cy){let best=null,bd=30;for(const q of pins){const sx=(q.x-view.x)*view.s+W/2,sy=(q.y-view.y)*view.s+H/2-16;const d=Math.hypot(cx-sx,cy-sy);if(d<bd){bd=d;best=q;}}return best;}
+function pinAtScreen(cx,cy){const ex=pinAt(cx,cy);if(ex)return openPin(ex.id);const x=view.x+(cx-W/2)/view.s,y=view.y+(cy-H/2)/view.s;addPin(LON0+x/KX,LAT0-y/KY);}
+async function addPin(lng,lat){if(!db)return toast('Pinler kaydedilemiyor');const q=mkPin({id:uid(),lat,lng,note:'',created:Date.now()},0);pins.push(q);try{await put('pins',rec(q));}catch(e){toast('Kaydedilemedi');}
+  $('msheet').classList.remove('open');openPin(q.id);toast('Pin eklendi');}
+let noteT=null;
+async function flushNote(){if(noteT){clearTimeout(noteT);noteT=null;}const q=pins.find(x=>x.id===cur),t=$('note');if(q&&t&&t.value!==q.note){q.note=t.value;try{await put('pins',rec(q));toast('Not kaydedildi');}catch(e){}}}
+const urls=[];
+async function openPin(id){
+  if(cur&&cur!==id)await flushNote();
+  const q=pins.find(x=>x.id===id);if(!q)return;cur=id;const ph=await photosOf(id);q.n=ph.length;urls.splice(0).forEach(URL.revokeObjectURL);
+  const sh=$('sheet');
+  sh.innerHTML=`<div class="hd"><span>📍 ${new Date(q.created).toLocaleString('tr-TR')}</span><button class="sbtn x" id="sc">✕</button></div>
+  <div class="grid">${ph.map(x=>{const u=URL.createObjectURL(x.blob);urls.push(u);return `<div><img src="${u}" data-u="${u}"><button data-d="${x.id}">✕</button></div>`;}).join('')||'<p class="empty">Henüz fotoğraf yok</p>'}</div>
+  <div class="srow"><button class="sbtn pri" id="bc">📷 Kamera</button><button class="sbtn" id="bg">🖼️ Galeri</button></div>
+  <textarea id="note" rows="2" placeholder="Not ekle (isteğe bağlı)"></textarea>
+  <div class="srow"><button class="sbtn" id="go">Haritada göster</button><button class="sbtn dang" id="dp">Pini sil</button></div>`;
+  $('note').value=q.note;
+  sh.classList.add('open');
+  // pini sheet'in üstünde görünür tut
+  setFollow(false);view.x=q.x;view.y=q.y+H*0.22/view.s;
+  $('sc').onclick=closeSheet;$('bc').onclick=()=>$('cam').click();$('bg').onclick=()=>$('gal').click();
+  $('note').oninput=()=>{clearTimeout(noteT);noteT=setTimeout(flushNote,500);};
+  $('note').onblur=flushNote;
+  $('go').onclick=async()=>{await flushNote();closeSheet();setFollow(false);view.x=q.x;view.y=q.y;setScale(0.5);};
+  $('dp').onclick=async()=>{if(!confirm('Pin ve tüm fotoğrafları silinsin mi?'))return;clearTimeout(noteT);noteT=null;for(const x of await photosOf(id))await del('photos',x.id);await del('pins',id);pins=pins.filter(x=>x.id!==id);cur=null;sh.classList.remove('open');toast('Pin silindi');};
+  sh.querySelectorAll('img').forEach(i=>i.onclick=()=>{$('lbi').src=i.dataset.u;$('lb').style.display='flex';});
+  sh.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{if(confirm('Fotoğraf silinsin mi?')){await flushNote();await del('photos',b.dataset.d);openPin(id);}});
+}
+async function closeSheet(){await flushNote();$('sheet').classList.remove('open');cur=null;}
+$('lb').onclick=()=>$('lb').style.display='none';
+function compress(f){return new Promise((r,j)=>{const img=new Image(),u=URL.createObjectURL(f);img.onload=()=>{const M=1600,k=Math.min(1,M/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?r(b):j(),'image/jpeg',.8);};img.onerror=j;img.src=u;});}
+async function addFiles(e){const fs=[...e.target.files];e.target.value='';if(!cur||!fs.length)return;const id=cur;await flushNote();toast('Kaydediliyor…');let ok=0;
+  for(const f of fs){try{await put('photos',{id:uid(),pin:id,blob:await compress(f),t:Date.now()});ok++;}catch(x){toast('Fotoğraf okunamadı');}}
+  await openPin(id);if(ok)toast(ok+' fotoğraf eklendi');}
+$('cam').onchange=addFiles;$('gal').onchange=addFiles;
+// menü: yedek + konuma pin
+$('menu').onclick=async()=>{await closeSheet();const ph=db?await all('photos'):[];$('stats').textContent=`${pins.length} pin · ${ph.length} fotoğraf`;$('msheet').classList.add('open');};
+$('mclose').onclick=()=>$('msheet').classList.remove('open');
+$('here').onclick=()=>{if(!me)return toast('Konum bekleniyor…');addPin(LON0+me.tx/KX,LAT0-me.ty/KY);};
+const b64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b);});
+$('exp').onclick=async()=>{toast('Hazırlanıyor…');const ph=await all('photos');const out={app:'haritam',src:'isparta',v:2,days:[],pins:await all('pins'),photos:await Promise.all(ph.map(async x=>({id:x.id,pin:x.pin,t:x.t,data:await b64(x.blob)})))};
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:'application/json'}));a.download='haritam-yedek-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();toast('Yedek hazır');};
+$('impB').onclick=()=>$('imp').click();
+$('imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const d=JSON.parse(await f.text());if(d.app!=='haritam'||!Array.isArray(d.pins))throw 0;
+  for(const r of d.pins)await put('pins',rec(r));for(const x of d.photos||[])await put('photos',{id:x.id,pin:x.pin,t:x.t,blob:await (await fetch(x.data)).blob()});
+  await loadPins();toast(`${d.pins.length} pin içe aktarıldı`);$('msheet').classList.remove('open');}catch(x){toast('Geçersiz yedek dosyası');}};
 
 // ---- save image
 function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),2200);}
@@ -216,6 +319,7 @@ resize();
 (async()=>{
   try{await document.fonts.load('700 20px GTA');await document.fonts.load('700 20px GTA','ğşİı');}catch(e){}
   await load();
+  loadPins();
   requestAnimationFrame(frame);
   if(SIM)startSim();else startGeo();
 })();

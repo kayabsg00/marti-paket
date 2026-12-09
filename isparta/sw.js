@@ -1,4 +1,4 @@
-const CACHE="isparta-v1";
+const CACHE="isparta-v2";
 const ASSETS=["./","./index.html","./manifest.webmanifest","./regions.geojson","./roads.json","./oswald-latin.woff2","./oswald-ext.woff2","./icon-192.png","./icon-512.png","./apple-touch-icon.png"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith("isparta-")&&x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
