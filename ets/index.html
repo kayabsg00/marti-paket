@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#14171b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Keşif">
+<title>ETS Keşif Haritası</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="area"></div>
+<div id="discover"><span>Bölge Keşfedildi</span><small id="discoverName"></small></div>
+<div id="hud"><div id="spd">–<small>KM/S</small></div><div id="statsHud">0,0 km · 0 bölge</div></div>
+<div id="alert"></div>
+<div id="demoBadge">DEMO SÜRÜŞ</div>
+<button class="btn" id="me" aria-label="Konumuma dön"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+<button class="btn" id="save" aria-label="Haritayı görsel olarak kaydet"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+<button class="btn" id="menu" aria-label="Menü"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+<div class="sheet" id="sheet"></div>
+<div class="sheet" id="msheet">
+  <div class="hd"><span>Menü</span><button class="sbtn x" id="mclose">✕</button></div>
+  <div class="srow"><button class="sbtn pri" id="here">Konumuma Nokta Ekle</button></div>
+  <div class="srow"><button class="sbtn" id="demoBtn">Demo Sürüş</button></div>
+  <div class="srow">
+    <button class="sbtn on" id="togEds">EDS noktaları</button>
+    <button class="sbtn on" id="togKp">Kontrol noktaları</button>
+  </div>
+  <div class="srow">
+    <button class="sbtn on" id="togTrail">Keşfedilen yollar</button>
+    <button class="sbtn" id="pngBtn">PNG olarak kaydet</button>
+  </div>
+  <div class="srow"><button class="sbtn" id="exp">Yedeği dışa aktar</button><button class="sbtn" id="impB">Yedeği içe aktar</button></div>
+  <div class="srow"><button class="sbtn dang" id="resetBtn">Keşfi sıfırla</button></div>
+  <p class="stat" id="stats"></p>
+  <input type="file" id="imp" accept="application/json,.json" hidden>
+</div>
+<div id="lb"><img id="lbi"></div>
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+<input type="file" id="gal" accept="image/*" multiple hidden>
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
